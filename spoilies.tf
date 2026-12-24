@@ -62,76 +62,40 @@ data "aws_region" "current" {}
 **************************************/
 
 # The name is not a free choice: github-utils' deploy-lambda.yml computes it as
-# code-${account-id}-${region}-an and uploads there. Declaring the bucket as a
-# `resource` keeps it owned by this account's own state, which is what keeps the
-# account free of the cross-account state dependency §9 exists to avoid.
+# code-${account-id}-${region}-an and uploads there. Creating the bucket here
+# keeps it owned by this account's own state, which is what keeps the account
+# free of the cross-account state dependency §9 exists to avoid.
 
-resource "aws_s3_bucket" "code" {
+module "code_bucket" {
+  source = "git::https://github.com/jluszcz/s3-bucket-utils.git?ref=v1.0.0"
+
   bucket           = format("code-%s-%s-an", data.aws_caller_identity.current.account_id, data.aws_region.current.region)
   bucket_namespace = "account-regional"
 }
 
-resource "aws_s3_bucket_public_access_block" "code" {
-  bucket = aws_s3_bucket.code.id
-
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
+moved {
+  from = aws_s3_bucket.code
+  to   = module.code_bucket.aws_s3_bucket.this
 }
 
-resource "aws_s3_bucket_server_side_encryption_configuration" "code" {
-  bucket = aws_s3_bucket.code.id
-
-  rule {
-    apply_server_side_encryption_by_default {
-      sse_algorithm = "aws:kms"
-    }
-    bucket_key_enabled = true
-
-    # Declared to match what S3 already enforces. Leaving it out makes the
-    # provider plan it away on every run, which would silently permit
-    # customer-provided-key uploads that the bucket currently rejects.
-    blocked_encryption_types = ["SSE-C"]
-  }
+moved {
+  from = aws_s3_bucket_public_access_block.code
+  to   = module.code_bucket.aws_s3_bucket_public_access_block.this
 }
 
-# Every lifecycle rule carries an empty `filter {}`: that is the explicit way to
-# say "apply to all objects". Omitting both filter and prefix relies on
-# provider-version-specific leniency and is a recurring source of MalformedXML
-# breakage on provider upgrades.
-resource "aws_s3_bucket_lifecycle_configuration" "code" {
-  bucket = aws_s3_bucket.code.id
-
-  rule {
-    id     = "delete-old-versions-rule"
-    status = "Enabled"
-
-    filter {}
-
-    noncurrent_version_expiration {
-      noncurrent_days = 30
-    }
-  }
-
-  rule {
-    id     = "abort-mpu"
-    status = "Enabled"
-
-    filter {}
-
-    abort_incomplete_multipart_upload {
-      days_after_initiation = 7
-    }
-  }
+moved {
+  from = aws_s3_bucket_server_side_encryption_configuration.code
+  to   = module.code_bucket.aws_s3_bucket_server_side_encryption_configuration.this
 }
 
-resource "aws_s3_bucket_versioning" "code" {
-  bucket = aws_s3_bucket.code.id
+moved {
+  from = aws_s3_bucket_lifecycle_configuration.code
+  to   = module.code_bucket.aws_s3_bucket_lifecycle_configuration.this
+}
 
-  versioning_configuration {
-    status = "Enabled"
-  }
+moved {
+  from = aws_s3_bucket_versioning.code
+  to   = module.code_bucket.aws_s3_bucket_versioning.this[0]
 }
 
 /**************************************
@@ -176,5 +140,5 @@ output "account_id" {
 }
 
 output "code_bucket" {
-  value = aws_s3_bucket.code.bucket
+  value = module.code_bucket.id
 }

@@ -4,7 +4,7 @@ on:
     types: [opened, synchronize, ready_for_review, reopened]
 permissions:
   contents: read
-  pull-requests: write
+  pull-requests: read
   issues: read
   id-token: write
 jobs:
